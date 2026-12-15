@@ -31,6 +31,8 @@ function runCli(args, { home, env = {} } = {}) {
   delete childEnv.INTELLITE_SKILLS_DIR;
   delete childEnv.INTELLITE_STAGING_SKILLS_DIR;
   delete childEnv.INTELLITE_TOKEN_STORE;
+  delete childEnv.INTELLITE_URL;
+  delete childEnv.INTELLITE_STAGING_URL;
   Object.assign(childEnv, env);
   if (home) {
     childEnv.HOME = home;
@@ -851,6 +853,53 @@ test("login --base-url is rejected", async () => {
     const result = await runCli(["login", "--base-url", "https://evil.example"], { home });
     assert.equal(result.code, 1);
     assert.match(result.stderr, /Custom API endpoints are not supported\. Use --env production or --env staging\./);
+  });
+});
+
+// --- official endpoint selection (fails or stops before any network use) ----
+
+test("INTELLITE_URL outside the official endpoint list is rejected", async () => {
+  await withTempHome(async (home) => {
+    for (const value of ["https://evil.example", "http://intellite.app", "https://intellite.app/api", "https://intellite.app.evil.example"]) {
+      const result = await runCli(["status"], { home, env: { INTELLITE_URL: value } });
+      assert.equal(result.code, 1, value);
+      assert.match(result.stderr, /INTELLITE_URL must be an official Intellite endpoint: https:\/\/intellite\.app\. Custom API endpoints are not supported\./);
+    }
+  });
+});
+
+test("INTELLITE_URL set to the official production endpoint is accepted", async () => {
+  await withTempHome(async (home) => {
+    for (const value of ["https://intellite.app", "https://intellite.app/", " https://intellite.app "]) {
+      const result = await runCli(["status"], { home, env: { INTELLITE_URL: value } });
+      assert.equal(result.code, 1, value);
+      assert.match(result.stderr, /Not logged in\. Run `intellite login`\./);
+    }
+  });
+});
+
+test("INTELLITE_STAGING_URL applies only to --env staging", async () => {
+  await withTempHome(async (home) => {
+    const env = { INTELLITE_STAGING_URL: "https://evil.example" };
+    const production = await runCli(["status"], { home, env });
+    assert.equal(production.code, 1);
+    assert.match(production.stderr, /Not logged in\. Run `intellite login`\./);
+    const staging = await runCli(["--env", "staging", "status"], { home, env });
+    assert.equal(staging.code, 1);
+    assert.match(staging.stderr, /INTELLITE_STAGING_URL must be an official Intellite endpoint: https:\/\/intellite-staging\.intellite\.workers\.dev\./);
+    const official = await runCli(["--env", "staging", "status"], { home, env: { INTELLITE_STAGING_URL: "https://intellite-staging.intellite.workers.dev" } });
+    assert.equal(official.code, 1);
+    assert.match(official.stderr, /Not logged in\. Run `intellite --env staging login`\./);
+  });
+});
+
+test("help and version still work when INTELLITE_URL is invalid", async () => {
+  await withTempHome(async (home) => {
+    const help = await runCli(["help"], { home, env: { INTELLITE_URL: "https://evil.example" } });
+    assert.equal(help.code, 0);
+    assert.match(help.stdout, /INTELLITE_URL {17}Official production endpoint to use \(default https:\/\/intellite\.app\)/);
+    const version = await runCli(["version"], { home, env: { INTELLITE_URL: "https://evil.example" } });
+    assert.equal(version.code, 0);
   });
 });
 

@@ -31,6 +31,8 @@ npx intellite --env staging agent setup
 npx intellite --env staging agent status
 ```
 
+`INTELLITE_URL` (production) and `INTELLITE_STAGING_URL` (staging) can pin the CLI to another official endpoint that is built into the CLI. Any other value is rejected; the CLI never sends tokens to a custom endpoint.
+
 The login command reuses the existing local token when it is still valid and already contains the current app permissions. If no valid token exists, or if the user's app access has changed and the token is stale, it opens a browser approval page. After approval, an app-permission token is stored on the local machine. The CLI prefers the OS credential store and falls back to `~/.intellite/config.json` only when a credential store is not available.
 
 After login, the CLI automatically syncs the Intellite skills available to the signed-in account into the local Intellite skills directory and, when present, Codex's local skill directory at `~/.codex/skills`. Codex copies are materialized with `name` and `description` frontmatter so future Codex sessions can discover app skills without the user naming Intellite. `intellite agent setup` refreshes that sync explicitly. Set `INTELLITE_SKILLS_DIR` for the Intellite-managed copy, `INTELLITE_CODEX_SKILLS_DIR` for a non-default Codex skill directory, or `INTELLITE_AGENT_SKILLS_DIRS` for additional agent skill directories separated by the OS path delimiter. Set `INTELLITE_SYNC_CODEX_SKILLS=0` only when intentionally disabling Codex skill sync. The npm package itself does not include app-specific skills.
@@ -158,7 +160,7 @@ Production publishing requires Intellite review. Pending production manifests, e
 - The CLI package contains no app-specific skills.
 - Tokens are stored only on the user's local machine. The CLI prefers Windows DPAPI, macOS Keychain, or Linux Secret Service.
 - `logout` revokes the server-side token and removes the local config file.
-- The CLI connects only to official Intellite endpoints selected by `--env production` or `--env staging`.
+- The CLI connects only to official Intellite endpoints selected by `--env production` or `--env staging` (and, optionally, `INTELLITE_URL` / `INTELLITE_STAGING_URL`, which accept only the official endpoints built into the CLI).
 - Server-provided download filenames are sanitized before writing files locally.
 - Prefer JSON files over inline `--json` arguments on Windows PowerShell.
 

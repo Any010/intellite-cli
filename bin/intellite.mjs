@@ -5,11 +5,29 @@ import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 
+// Platform display name and official endpoints, the only place they are set.
+// Platform name or domain change: edit PLATFORM_NAME and *_BASE_URL here and
+// OFFICIAL_*_BASE_URL in scripts/verify-package.mjs, keep the old origin in
+// *_ALTERNATE_BASE_URLS while it still serves, then update the prose in
+// README.md, SECURITY.md and package.json (description, homepage, bugs).
+// Identifiers stay as they are: the intellite package and command, ~/.intellite,
+// INTELLITE_* variables, X-Intellite-* headers, intellite.app.json and the
+// generated file and class names. Check "an ${PLATFORM_NAME}" articles in text.
+const PLATFORM_NAME = "Intellite";
+const PRODUCTION_BASE_URL = "https://intellite.app";
+const STAGING_BASE_URL = "https://intellite-staging.intellite.workers.dev";
+// Other official origins that INTELLITE_URL / INTELLITE_STAGING_URL may select
+// (for example the old domain while a new one is rolled out).
+const PRODUCTION_ALTERNATE_BASE_URLS = [];
+const STAGING_ALTERNATE_BASE_URLS = [];
+
 const CONFIG_DIR = path.join(os.homedir(), ".intellite");
 const ENVIRONMENTS = {
   production: {
     name: "production",
-    baseUrl: "https://intellite.app",
+    baseUrl: PRODUCTION_BASE_URL,
+    officialBaseUrls: [PRODUCTION_BASE_URL, ...PRODUCTION_ALTERNATE_BASE_URLS],
+    baseUrlEnv: "INTELLITE_URL",
     configFileName: "config.json",
     skillsDirName: "skills",
     dpapiTokenFileName: "token.dpapi",
@@ -17,11 +35,13 @@ const ENVIRONMENTS = {
     skillsDirEnv: "INTELLITE_SKILLS_DIR",
     tokenService: "intellite-cli",
     tokenAccount: "default",
-    tokenLabel: "Intellite CLI token"
+    tokenLabel: `${PLATFORM_NAME} CLI token`
   },
   staging: {
     name: "staging",
-    baseUrl: "https://intellite-staging.intellite.workers.dev",
+    baseUrl: STAGING_BASE_URL,
+    officialBaseUrls: [STAGING_BASE_URL, ...STAGING_ALTERNATE_BASE_URLS],
+    baseUrlEnv: "INTELLITE_STAGING_URL",
     configFileName: "config.staging.json",
     skillsDirName: "skills-staging",
     dpapiTokenFileName: "token.staging.dpapi",
@@ -29,7 +49,7 @@ const ENVIRONMENTS = {
     skillsDirEnv: "INTELLITE_STAGING_SKILLS_DIR",
     tokenService: "intellite-cli-staging",
     tokenAccount: "staging",
-    tokenLabel: "Intellite CLI staging token"
+    tokenLabel: `${PLATFORM_NAME} CLI staging token`
   }
 };
 let activeEnvironment = ENVIRONMENTS.production;
@@ -98,7 +118,7 @@ Commands:
   logout
 
 Options:
-  --env production|staging  Target official Intellite environment
+  --env production|staging  Target official ${PLATFORM_NAME} environment
 
 Environment:
   INTELLITE_TOKEN               Production token override for ephemeral automation
@@ -108,7 +128,19 @@ Environment:
   INTELLITE_AGENT_SKILLS_DIRS   Extra skill directories to sync, separated by ${path.delimiter}
   INTELLITE_SYNC_CODEX_SKILLS   Set to 0 to skip ~/.codex/skills sync
   INTELLITE_TOKEN_STORE         auto, secure, or file
+  INTELLITE_URL                 Official production endpoint to use (default ${PRODUCTION_BASE_URL})
+  INTELLITE_STAGING_URL         Official staging endpoint to use
 `);
+}
+
+function environmentBaseUrl(environment) {
+  const raw = String(process.env[environment.baseUrlEnv] || "").trim();
+  if (!raw) return environment.baseUrl;
+  const normalized = raw.replace(/\/+$/, "");
+  if (!environment.officialBaseUrls.includes(normalized)) {
+    throw new Error(`${environment.baseUrlEnv} must be an official ${PLATFORM_NAME} endpoint: ${environment.officialBaseUrls.join(", ")}. Custom API endpoints are not supported.`);
+  }
+  return normalized;
 }
 
 function configureEnvironment(name) {
@@ -470,7 +502,7 @@ function validateAppManifestObject(value) {
       if (!declaredCapabilities.has(capability)) errors.push(manifestIssue(`$.skills[${index}].requiredCapabilities`, `Undeclared capability: ${capability}`));
     }
     if (!textValue(skill.signature)) {
-      warnings.push(manifestIssue(`$.skills[${index}].signature`, "Skill package has no signature. Intellite signs unsigned skills during publish and production review."));
+      warnings.push(manifestIssue(`$.skills[${index}].signature`, `Skill package has no signature. ${PLATFORM_NAME} signs unsigned skills during publish and production review.`));
     }
     for (const file of Array.isArray(skill.files) ? skill.files : []) {
       const filePath = textValue(recordValue(file)?.path);
@@ -526,7 +558,7 @@ function validateAppManifestObject(value) {
   });
   if (!manifest.proxyRoutes.some((route) => /usage-guide/.test(textValue(route.publicPathPattern)))) warnings.push(manifestIssue("$.proxyRoutes", "No usage-guide proxy route is declared."));
   if (manifest.skills.length === 0) warnings.push(manifestIssue("$.skills", "No skill package is declared."));
-  if (manifest.visibility === "public" && manifest.lifecycle.productionReviewRequired === false) errors.push(manifestIssue("$.lifecycle.productionReviewRequired", "Public production apps must require Intellite review."));
+  if (manifest.visibility === "public" && manifest.lifecycle.productionReviewRequired === false) errors.push(manifestIssue("$.lifecycle.productionReviewRequired", `Public production apps must require ${PLATFORM_NAME} review.`));
   return { ok: errors.length === 0, errors, warnings, manifest };
 }
 
@@ -535,7 +567,7 @@ function sampleAppManifest() {
     schemaVersion: 2,
     appId: "example-workflow",
     name: "Example Workflow",
-    description: "Example Intellite-connected business app.",
+    description: `Example ${PLATFORM_NAME}-connected business app.`,
     version: "0.1.0",
     visibility: "private",
     capabilities: [
@@ -587,7 +619,7 @@ function sampleAppManifest() {
       {
         name: "example-workflow",
         displayName: "Example Workflow App",
-        description: "Operate Example Workflow through the Intellite local agent path.",
+        description: `Operate Example Workflow through the ${PLATFORM_NAME} local agent path.`,
         version: "0.1.0",
         requiredCapabilities: ["example-workflow.read"],
         signature: "replace-with-intellite-platform-signature",
@@ -636,7 +668,7 @@ function guidanceAppId(manifest) {
 }
 
 function proxyVerifierModuleTemplate(appId) {
-  return `// Generated by Intellite. Refresh with: npx intellite app refresh intellite.app.json
+  return `// Generated by ${PLATFORM_NAME}. Refresh with: npx intellite app refresh intellite.app.json
 const INTELLITE_APP_ID = ${JSON.stringify(appId)};
 const INTELLITE_PROXY_AUDIENCE = "intellite-app-proxy";
 const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
@@ -653,7 +685,7 @@ export class IntelliteProxyVerificationError extends Error {
 }
 
 function oauthConnectionModuleTemplate(appId) {
-  return `// Generated by Intellite. Refresh with: npx intellite app refresh intellite.app.json
+  return `// Generated by ${PLATFORM_NAME}. Refresh with: npx intellite app refresh intellite.app.json
 const INTELLITE_APP_ID = ${JSON.stringify(appId)};
 const TRANSACTION_TTL_MS = 5 * 60 * 1000;
 const metadataCache = new Map();
@@ -699,7 +731,7 @@ function trustedUrl(value, label) {
 }
 
 function normalizedIssuer(value) {
-  const url = trustedUrl(value, "Intellite issuer URL");
+  const url = trustedUrl(value, "${PLATFORM_NAME} issuer URL");
   url.pathname = url.pathname.replace(/\\/+$/, "");
   url.search = "";
   return url.toString().replace(/\\/$/, "");
@@ -708,14 +740,14 @@ function normalizedIssuer(value) {
 function normalizedCapabilities(value) {
   const capabilities = Array.from(new Set((Array.isArray(value) ? value : []).map((item) => String(item || "").trim()).filter(Boolean))).sort();
   if (capabilities.length === 0 || capabilities.length > 50 || capabilities.some((item) => !/^[a-z0-9][a-z0-9._:-]{0,159}$/.test(item))) {
-    fail("invalid Intellite capability scope", 500, "invalid_scope_configuration");
+    fail("invalid ${PLATFORM_NAME} capability scope", 500, "invalid_scope_configuration");
   }
   return capabilities;
 }
 
 function normalizedIntent(value) {
   const intent = String(value || "link");
-  if (!["login", "link", "install"].includes(intent)) fail("invalid Intellite connection intent", 500, "invalid_intent_configuration");
+  if (!["login", "link", "install"].includes(intent)) fail("invalid ${PLATFORM_NAME} connection intent", 500, "invalid_intent_configuration");
   return intent;
 }
 
@@ -735,7 +767,7 @@ function normalizedReturnTo(value) {
 
 function requiredTransactionStore(store) {
   if (!store || typeof store.create !== "function" || typeof store.consume !== "function") {
-    fail("a durable Intellite transactionStore is required", 503, "transaction_store_required");
+    fail("a durable ${PLATFORM_NAME} transactionStore is required", 503, "transaction_store_required");
   }
   return store;
 }
@@ -748,9 +780,9 @@ async function oauthMetadata(issuer, fetchImpl = fetch) {
     headers: { Accept: "application/json" },
     redirect: "error"
   });
-  if (!response.ok) fail("Intellite OAuth metadata is unavailable", 503, "metadata_unavailable");
+  if (!response.ok) fail("${PLATFORM_NAME} OAuth metadata is unavailable", 503, "metadata_unavailable");
   const body = await response.json();
-  if (body?.issuer !== normalized) fail("Intellite OAuth issuer mismatch", 503, "issuer_mismatch");
+  if (body?.issuer !== normalized) fail("${PLATFORM_NAME} OAuth issuer mismatch", 503, "issuer_mismatch");
   const metadata = {
     issuer: normalized,
     authorizationEndpoint: trustedUrl(body.authorization_endpoint, "authorization endpoint").toString(),
@@ -759,7 +791,7 @@ async function oauthMetadata(issuer, fetchImpl = fetch) {
     revocationEndpoint: trustedUrl(body.revocation_endpoint || normalized + "/oauth/revoke", "revocation endpoint").toString()
   };
   for (const endpoint of [metadata.authorizationEndpoint, metadata.tokenEndpoint, metadata.userinfoEndpoint, metadata.revocationEndpoint]) {
-    if (new URL(endpoint).origin !== new URL(normalized).origin) fail("cross-origin Intellite OAuth metadata is not allowed", 503, "metadata_origin_mismatch");
+    if (new URL(endpoint).origin !== new URL(normalized).origin) fail("cross-origin ${PLATFORM_NAME} OAuth metadata is not allowed", 503, "metadata_origin_mismatch");
   }
   metadataCache.set(normalized, { value: metadata, expiresAt: Date.now() + 5 * 60 * 1000 });
   return metadata;
@@ -793,7 +825,7 @@ export async function createIntelliteConnectionRequest(options = {}) {
     fail("link and install require an authenticated local actor and tenant", 403, "local_actor_required");
   }
   const created = await transactionStore.create(transaction);
-  if (created === false) fail("could not create Intellite connection transaction", 503, "transaction_store_failed");
+  if (created === false) fail("could not create ${PLATFORM_NAME} connection transaction", 503, "transaction_store_failed");
 
   const authorizationUrl = new URL(metadata.authorizationEndpoint);
   authorizationUrl.searchParams.set("response_type", "code");
@@ -822,17 +854,17 @@ async function fetchUserInfo(metadata, accessToken, fetchImpl) {
     headers: { Accept: "application/json", Authorization: "Bearer " + accessToken },
     redirect: "error"
   });
-  if (!response.ok) fail("Intellite identity is no longer active", response.status === 403 ? 403 : 401, "identity_inactive");
+  if (!response.ok) fail("${PLATFORM_NAME} identity is no longer active", response.status === 403 ? 403 : 401, "identity_inactive");
   return response.json();
 }
 
 function verifiedIdentity(body, transaction) {
   const capabilities = Array.isArray(body?.capabilities) ? body.capabilities.map(String) : [];
   const responseIntent = String(body?.intellite_intent || "");
-  if (body?.client_id !== transaction.appId) fail("Intellite OAuth client mismatch", 401, "client_mismatch");
-  if (!body?.sub || !body?.org?.id) fail("Intellite identity response is incomplete", 401, "identity_incomplete");
-  if (responseIntent !== transaction.intent) fail("Intellite connection intent mismatch", 401, "intent_mismatch");
-  if (transaction.capabilities.some((capability) => !capabilities.includes(capability))) fail("Intellite capability scope was reduced", 403, "insufficient_scope");
+  if (body?.client_id !== transaction.appId) fail("${PLATFORM_NAME} OAuth client mismatch", 401, "client_mismatch");
+  if (!body?.sub || !body?.org?.id) fail("${PLATFORM_NAME} identity response is incomplete", 401, "identity_incomplete");
+  if (responseIntent !== transaction.intent) fail("${PLATFORM_NAME} connection intent mismatch", 401, "intent_mismatch");
+  if (transaction.capabilities.some((capability) => !capabilities.includes(capability))) fail("${PLATFORM_NAME} capability scope was reduced", 403, "insufficient_scope");
   return Object.freeze({
     intelliteUserId: String(body.sub),
     intelliteOrgId: String(body.org.id),
@@ -848,20 +880,20 @@ function verifiedIdentity(body, transaction) {
 export async function completeIntelliteConnectionCallback(options = {}) {
   const callback = trustedUrl(options.callbackUrl, "callback URL");
   const state = callback.searchParams.get("state") || "";
-  if (!state) fail("missing Intellite OAuth state", 400, "state_missing");
+  if (!state) fail("missing ${PLATFORM_NAME} OAuth state", 400, "state_missing");
   const transactionStore = requiredTransactionStore(options.transactionStore);
   const transaction = await transactionStore.consume({ stateHash: await sha256(state) });
-  if (!transaction) fail("invalid or replayed Intellite OAuth state", 400, "state_invalid");
-  if (Date.parse(transaction.expiresAt) <= Date.now()) fail("Intellite OAuth transaction expired", 400, "transaction_expired");
-  if (!callbackMatchesRedirect(callback.toString(), transaction.redirectUri)) fail("Intellite callback URI mismatch", 400, "redirect_mismatch");
+  if (!transaction) fail("invalid or replayed ${PLATFORM_NAME} OAuth state", 400, "state_invalid");
+  if (Date.parse(transaction.expiresAt) <= Date.now()) fail("${PLATFORM_NAME} OAuth transaction expired", 400, "transaction_expired");
+  if (!callbackMatchesRedirect(callback.toString(), transaction.redirectUri)) fail("${PLATFORM_NAME} callback URI mismatch", 400, "redirect_mismatch");
   if (transaction.intent !== "login") {
     if (typeof options.authorizeLocalActor !== "function") fail("local authorization callback is required", 503, "local_authorization_required");
     if (await options.authorizeLocalActor(transaction) !== true) fail("local actor is no longer authorized", 403, "local_actor_forbidden");
   }
   const oauthError = callback.searchParams.get("error");
-  if (oauthError) fail("Intellite connection was not approved", 403, oauthError);
+  if (oauthError) fail("${PLATFORM_NAME} connection was not approved", 403, oauthError);
   const code = callback.searchParams.get("code") || "";
-  if (!code) fail("missing Intellite authorization code", 400, "code_missing");
+  if (!code) fail("missing ${PLATFORM_NAME} authorization code", 400, "code_missing");
 
   const fetchImpl = options.fetchImpl || fetch;
   const metadata = await oauthMetadata(transaction.issuer, fetchImpl);
@@ -877,12 +909,12 @@ export async function completeIntelliteConnectionCallback(options = {}) {
     }),
     redirect: "error"
   });
-  if (!tokenResponse.ok) fail("Intellite authorization code exchange failed", 401, "code_exchange_failed");
+  if (!tokenResponse.ok) fail("${PLATFORM_NAME} authorization code exchange failed", 401, "code_exchange_failed");
   const tokenBody = await tokenResponse.json();
   const accessToken = String(tokenBody?.access_token || "");
   const expiresIn = Number(tokenBody?.expires_in || 0);
   if (!accessToken || tokenBody?.token_type !== "Bearer" || !Number.isFinite(expiresIn) || expiresIn <= 0) {
-    fail("Intellite token response is invalid", 401, "token_response_invalid");
+    fail("${PLATFORM_NAME} token response is invalid", 401, "token_response_invalid");
   }
   const identity = verifiedIdentity(await fetchUserInfo(metadata, accessToken, fetchImpl), transaction);
   let localUserId = transaction.localUserId;
@@ -919,8 +951,8 @@ export async function revalidateIntelliteConnection(options = {}) {
     intent: normalizedIntent(options.intent || "login")
   };
   const identity = verifiedIdentity(await fetchUserInfo(metadata, String(options.accessToken || ""), fetchImpl), transaction);
-  if (options.intelliteUserId && identity.intelliteUserId !== String(options.intelliteUserId)) fail("Intellite user mapping changed", 403, "user_mapping_mismatch");
-  if (options.intelliteOrgId && identity.intelliteOrgId !== String(options.intelliteOrgId)) fail("Intellite organization mapping changed", 403, "organization_mapping_mismatch");
+  if (options.intelliteUserId && identity.intelliteUserId !== String(options.intelliteUserId)) fail("${PLATFORM_NAME} user mapping changed", 403, "user_mapping_mismatch");
+  if (options.intelliteOrgId && identity.intelliteOrgId !== String(options.intelliteOrgId)) fail("${PLATFORM_NAME} organization mapping changed", 403, "organization_mapping_mismatch");
   return identity;
 }
 
@@ -928,14 +960,14 @@ export async function revokeIntelliteConnection(options = {}) {
   const fetchImpl = options.fetchImpl || fetch;
   const metadata = await oauthMetadata(options.issuer, fetchImpl);
   const accessToken = String(options.accessToken || "");
-  if (!accessToken) fail("Intellite access token is required", 400, "access_token_required");
+  if (!accessToken) fail("${PLATFORM_NAME} access token is required", 400, "access_token_required");
   const response = await fetchImpl(metadata.revocationEndpoint, {
     method: "POST",
     headers: { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ token: accessToken, client_id: String(options.appId || INTELLITE_APP_ID) }),
     redirect: "error"
   });
-  if (!response.ok) fail("Intellite token revocation failed", 503, "revocation_failed");
+  if (!response.ok) fail("${PLATFORM_NAME} token revocation failed", 503, "revocation_failed");
   return true;
 }
 `;
@@ -968,10 +1000,10 @@ function trustedJwksUrl(value) {
   try {
     url = new URL(String(value || ""));
   } catch {
-    fail("invalid Intellite JWKS URL", 503);
+    fail("invalid ${PLATFORM_NAME} JWKS URL", 503);
   }
   const local = ["localhost", "127.0.0.1", "::1"].includes(url.hostname);
-  if (url.protocol !== "https:" && !(url.protocol === "http:" && local)) fail("unsafe Intellite JWKS URL", 503);
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && local)) fail("unsafe ${PLATFORM_NAME} JWKS URL", 503);
   return url.toString();
 }
 
@@ -981,10 +1013,10 @@ async function verificationKey(jwksUrl, keyId) {
   const cached = jwksCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) return cached.key;
   const response = await fetch(safeUrl, { headers: { Accept: "application/json" }, redirect: "error" });
-  if (!response.ok) fail("Intellite JWKS is unavailable", 503);
+  if (!response.ok) fail("${PLATFORM_NAME} JWKS is unavailable", 503);
   const body = await response.json();
   const jwk = Array.isArray(body?.keys) ? body.keys.find((item) => item?.kid === keyId && item?.alg === "ES256") : null;
-  if (!jwk || jwk.kty !== "EC" || jwk.crv !== "P-256" || jwk.d) fail("Intellite verification key was not found", 503);
+  if (!jwk || jwk.kty !== "EC" || jwk.crv !== "P-256" || jwk.d) fail("${PLATFORM_NAME} verification key was not found", 503);
   const key = await crypto.subtle.importKey("jwk", jwk, { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
   jwksCache.set(cacheKey, { key, expiresAt: Date.now() + 5 * 60 * 1000 });
   return key;
@@ -994,7 +1026,7 @@ function decodeClaims(encodedClaims) {
   try {
     return JSON.parse(new TextDecoder().decode(decodeBase64url(encodedClaims)));
   } catch {
-    fail("invalid Intellite proxy claims");
+    fail("invalid ${PLATFORM_NAME} proxy claims");
   }
 }
 
@@ -1002,7 +1034,7 @@ async function verifyIntelliteProxyRequestInternal(request, options = {}, consum
   const appId = String(options.appId || INTELLITE_APP_ID);
   const requiredCapability = String(options.requiredCapability || "");
   const maxClockSkewSeconds = Number(options.maxClockSkewSeconds || 300);
-  if (!appId || !requiredCapability) fail("Intellite verifier configuration is incomplete", 503);
+  if (!appId || !requiredCapability) fail("${PLATFORM_NAME} verifier configuration is incomplete", 503);
 
   const algorithm = request.headers.get("x-intellite-proxy-algorithm") || "";
   const keyId = request.headers.get("x-intellite-proxy-key-id") || "";
@@ -1011,17 +1043,17 @@ async function verifyIntelliteProxyRequestInternal(request, options = {}, consum
   const bodySha256 = request.headers.get("x-intellite-proxy-body-sha256") || "";
   const encodedClaims = request.headers.get("x-intellite-proxy-claims") || "";
   if (algorithm !== "ES256" || !keyId || !timestamp || !signature || !bodySha256 || !encodedClaims) {
-    fail("missing Intellite proxy signature headers");
+    fail("missing ${PLATFORM_NAME} proxy signature headers");
   }
 
   const now = Math.floor(Date.now() / 1000);
   if (!/^\\d+$/.test(timestamp) || Math.abs(now - Number(timestamp)) > maxClockSkewSeconds) {
-    fail("stale Intellite proxy timestamp");
+    fail("stale ${PLATFORM_NAME} proxy timestamp");
   }
 
   const rawBody = await request.clone().arrayBuffer();
   const actualBodySha256 = base64url(await crypto.subtle.digest("SHA-256", rawBody));
-  if (actualBodySha256 !== bodySha256) fail("invalid Intellite proxy body hash");
+  if (actualBodySha256 !== bodySha256) fail("invalid ${PLATFORM_NAME} proxy body hash");
 
   const url = new URL(request.url);
   const payload = [timestamp, request.method.toUpperCase(), url.pathname, url.search, bodySha256, encodedClaims].join("\\n");
@@ -1032,23 +1064,23 @@ async function verifyIntelliteProxyRequestInternal(request, options = {}, consum
     decodeBase64url(signature),
     new TextEncoder().encode(payload)
   );
-  if (!verified) fail("invalid Intellite proxy signature");
+  if (!verified) fail("invalid ${PLATFORM_NAME} proxy signature");
 
   const claims = decodeClaims(encodedClaims);
-  if (claims.aud !== INTELLITE_PROXY_AUDIENCE || claims.appId !== appId) fail("invalid Intellite proxy audience");
+  if (claims.aud !== INTELLITE_PROXY_AUDIENCE || claims.appId !== appId) fail("invalid ${PLATFORM_NAME} proxy audience");
   if (claims.method !== request.method.toUpperCase() || claims.path !== url.pathname || claims.query !== url.search) {
-    fail("invalid Intellite proxy target");
+    fail("invalid ${PLATFORM_NAME} proxy target");
   }
-  if (!Number.isFinite(claims.iat) || claims.iat > now + maxClockSkewSeconds) fail("invalid Intellite proxy issued-at time");
-  if (!Number.isFinite(claims.exp) || claims.exp < now) fail("expired Intellite proxy claims");
-  if (!claims.jti || !claims.userId || !claims.orgId) fail("incomplete Intellite proxy identity");
+  if (!Number.isFinite(claims.iat) || claims.iat > now + maxClockSkewSeconds) fail("invalid ${PLATFORM_NAME} proxy issued-at time");
+  if (!Number.isFinite(claims.exp) || claims.exp < now) fail("expired ${PLATFORM_NAME} proxy claims");
+  if (!claims.jti || !claims.userId || !claims.orgId) fail("incomplete ${PLATFORM_NAME} proxy identity");
   if (!Array.isArray(claims.capabilities) || !claims.capabilities.includes(requiredCapability)) {
-    fail("missing Intellite capability", 403);
+    fail("missing ${PLATFORM_NAME} capability", 403);
   }
 
   if (consumeReplay && WRITE_METHODS.has(request.method.toUpperCase())) {
     if (!options.replayStore || typeof options.replayStore.consume !== "function") {
-      fail("durable Intellite replay protection is not configured", 503);
+      fail("durable ${PLATFORM_NAME} replay protection is not configured", 503);
     }
     const consumed = await options.replayStore.consume({
       jti: claims.jti,
@@ -1059,7 +1091,7 @@ async function verifyIntelliteProxyRequestInternal(request, options = {}, consum
       method: claims.method,
       path: claims.path
     });
-    if (!consumed) fail("replayed Intellite proxy request");
+    if (!consumed) fail("replayed ${PLATFORM_NAME} proxy request");
   }
 
   return Object.freeze({
@@ -1080,7 +1112,7 @@ export async function verifyIntelliteProxyRequest(request, options = {}) {
 
 function requiredConnectionStore(store) {
   if (!store || typeof store.findOrganizationLink !== "function" || typeof store.findUserLink !== "function") {
-    fail("Intellite connection mapping store is not configured", 503);
+    fail("${PLATFORM_NAME} connection mapping store is not configured", 503);
   }
   return store;
 }
@@ -1088,7 +1120,7 @@ function requiredConnectionStore(store) {
 async function consumeIntelliteReplay(request, options, identity) {
   if (!WRITE_METHODS.has(request.method.toUpperCase())) return;
   if (!options.replayStore || typeof options.replayStore.consume !== "function") {
-    fail("durable Intellite replay protection is not configured", 503);
+    fail("durable ${PLATFORM_NAME} replay protection is not configured", 503);
   }
   const url = new URL(request.url);
   const consumed = await options.replayStore.consume({
@@ -1100,7 +1132,7 @@ async function consumeIntelliteReplay(request, options, identity) {
     method: request.method.toUpperCase(),
     path: url.pathname
   });
-  if (!consumed) fail("replayed Intellite proxy request");
+  if (!consumed) fail("replayed ${PLATFORM_NAME} proxy request");
 }
 
 export async function authorizeIntelliteProxyRequest(request, options = {}) {
@@ -1108,7 +1140,7 @@ export async function authorizeIntelliteProxyRequest(request, options = {}) {
   const connectionStore = requiredConnectionStore(options.connectionStore);
   const organizationLink = await connectionStore.findOrganizationLink({ intelliteOrgId: identity.orgId });
   if (!organizationLink || organizationLink.status !== "active" || !organizationLink.localTenantId) {
-    fail("Intellite organization is not linked to an active local tenant", 403);
+    fail("${PLATFORM_NAME} organization is not linked to an active local tenant", 403);
   }
   const userLink = await connectionStore.findUserLink({
     intelliteUserId: identity.userId,
@@ -1121,7 +1153,7 @@ export async function authorizeIntelliteProxyRequest(request, options = {}) {
     !userLink.localUserId ||
     String(userLink.localTenantId || organizationLink.localTenantId) !== String(organizationLink.localTenantId)
   ) {
-    fail("Intellite user is not linked to an active local user", 403);
+    fail("${PLATFORM_NAME} user is not linked to an active local user", 403);
   }
   if (typeof options.authorizeLocalAccess !== "function") {
     fail("existing-app role and ACL authorization is not configured", 503);
@@ -1147,7 +1179,7 @@ function integrationManualReviewItems() {
   return [
     {
       id: "existing-auth-regression",
-      requirement: "Normal browser login, logout, session expiry, password reset, and existing SSO still work without Intellite."
+      requirement: `Normal browser login, logout, session expiry, password reset, and existing SSO still work without ${PLATFORM_NAME}.`
     },
     {
       id: "connection-ux",
@@ -1155,7 +1187,7 @@ function integrationManualReviewItems() {
     },
     {
       id: "authoritative-local-authorization",
-      requirement: "Every Intellite route resolves current local tenant/user mappings and the current app role or ACL from the production database."
+      requirement: `Every ${PLATFORM_NAME} route resolves current local tenant/user mappings and the current app role or ACL from the production database.`
     },
     {
       id: "production-audit",
@@ -1196,7 +1228,7 @@ function integrationRequirementsObject(manifest) {
     aiEntryPoint: APP_AI_ENTRYPOINT,
     authorityBoundary: {
       intellite: [
-        "Intellite account authentication",
+        `${PLATFORM_NAME} account authentication`,
         "organization selection",
         "app entitlement and capability grants",
         "OAuth consent and short-lived connection evidence",
@@ -1209,7 +1241,7 @@ function integrationRequirementsObject(manifest) {
         "mapping persistence",
         "business side effects and app audit"
       ],
-      effectivePermission: "requested capability AND current Intellite grant AND current existing-app role or ACL"
+      effectivePermission: `requested capability AND current ${PLATFORM_NAME} grant AND current existing-app role or ACL`
     },
     forbiddenChanges: [
       "Do not replace the existing app login or session.",
@@ -1218,7 +1250,7 @@ function integrationRequirementsObject(manifest) {
       "Do not expose detected business routes automatically.",
       "Do not share local, staging, and production URLs, databases, tokens, keys, or callback URIs.",
       "Do not add mock, fail-open, local-only, or hidden no-op production behavior.",
-      "Do not edit generated Intellite files directly when an app-owned adapter or route can own the customization."
+      `Do not edit generated ${PLATFORM_NAME} files directly when an app-owned adapter or route can own the customization.`
     ],
     currentManifest: {
       capabilities,
@@ -1228,7 +1260,7 @@ function integrationRequirementsObject(manifest) {
     requiredDeliverables: [
       { id: "manifest", required: true, verification: ["app validate", "app conformance"], guide: APP_AI_ENTRYPOINT },
       { id: "oauth-transaction-store", required: true, verification: ["atomic create", "single-use consume", "expiry", "encrypted verifier"], guide: ".intellite/examples/storage-and-audit.md" },
-      { id: "organization-mapping", required: true, verification: ["unique Intellite organization", "unique local tenant", "active status"], guide: ".intellite/examples/storage-and-audit.md" },
+      { id: "organization-mapping", required: true, verification: [`unique ${PLATFORM_NAME} organization`, "unique local tenant", "active status"], guide: ".intellite/examples/storage-and-audit.md" },
       { id: "user-mapping", required: true, verification: ["stable IDs", "unique mapping", "no email authority", "active status"], guide: ".intellite/examples/storage-and-audit.md" },
       { id: "connection-routes", required: true, verification: ["install or link start", "callback", "disconnect", "existing login unchanged"], guide: ".intellite/examples/framework-recipes.md" },
       { id: "proxy-authorization", required: true, verification: ["ES256", "target and body hash", "capability", "mapping", "local ACL"], guide: ".intellite/examples/proxy-signature-verification.md" },
@@ -1255,19 +1287,19 @@ function aiImplementationGuideTemplate(manifest) {
   const appId = guidanceAppId(manifest);
   return [
     "<!-- intellite-app-guidance-version: " + APP_GUIDANCE_VERSION + " -->",
-    "# Implement Intellite in This Existing App",
+    `# Implement ${PLATFORM_NAME} in This Existing App`,
     "",
     "This is the single entry point for an AI coding agent. Read this file, integration-requirements.json, adoption-report.json when present, intellite.app.json, and the existing app code before editing.",
     "",
-    "Mission: make this app fully Intellite-compatible without replacing or weakening the app's existing authentication, users, tenants, roles, ACLs, business rules, database authority, or user experience.",
+    `Mission: make this app fully ${PLATFORM_NAME}-compatible without replacing or weakening the app's existing authentication, users, tenants, roles, ACLs, business rules, database authority, or user experience.`,
     "",
     "App ID: " + appId,
     "",
     "## Operating rules",
     "",
     "1. Inspect first. Identify the real framework, auth middleware, session source, tenant key, user key, role or ACL functions, database, migration system, API routes, audit facility, tests, staging deployment, and production deployment.",
-    "2. Preserve ownership. Intellite is the control plane; this app remains the business data plane and final business authorization authority.",
-    "3. Use stable Intellite organization and user IDs. Email and display names are display-only and never authorize linking, login, tenant selection, or role elevation.",
+    `2. Preserve ownership. ${PLATFORM_NAME} is the control plane; this app remains the business data plane and final business authorization authority.`,
+    `3. Use stable ${PLATFORM_NAME} organization and user IDs. Email and display names are display-only and never authorize linking, login, tenant selection, or role elevation.`,
     "4. Keep generated modules under intellite/ unchanged. Put framework glue, stores, routes, UI, migrations, and audit code in app-owned files.",
     "5. Do not expose routeCandidates automatically. Review data sensitivity, method, capability, risk, approval, idempotency, and audit behavior for every route.",
     "6. Fail closed. Missing mappings, current role, database, JWKS, signature, capability, replay store, OAuth state, PKCE verifier, environment config, or audit dependency must stop the operation with an actionable error.",
@@ -1315,8 +1347,8 @@ function aiImplementationGuideTemplate(manifest) {
     "Implement forward migrations through the app's existing migration system. Required semantics are documented in storage-and-audit.md:",
     "",
     "- OAuth transaction store with hashed state, encrypted PKCE verifier, local actor and tenant, intent, expiry, and atomic single-use consumption;",
-    "- one-to-one active organization mapping between Intellite organization ID and local tenant ID;",
-    "- active user mapping between Intellite user ID and local user ID within the mapped organization and tenant;",
+    `- one-to-one active organization mapping between ${PLATFORM_NAME} organization ID and local tenant ID;`,
+    `- active user mapping between ${PLATFORM_NAME} user ID and local user ID within the mapped organization and tenant;`,
     "- durable JTI replay ledger for every state-changing signed request;",
     "- app-owned audit events with stable actor, tenant, capability, target, result, and correlation fields.",
     "",
@@ -1326,7 +1358,7 @@ function aiImplementationGuideTemplate(manifest) {
     "",
     "Implement app-owned routes using intellite/intellite-oauth.mjs:",
     "",
-    "- start install: current local tenant administrator starts an Intellite organization connection;",
+    `- start install: current local tenant administrator starts an ${PLATFORM_NAME} organization connection;`,
     "- start link: current logged-in local user starts personal account linking;",
     "- callback: atomically consume state, re-check the current local actor, exchange code, validate stable IDs and capabilities, then commit mappings in one app-owned transaction;",
     "- disconnect: require current local authorization, mark mapping inactive, revoke the short-lived token when present, and audit the result;",
@@ -1334,16 +1366,16 @@ function aiImplementationGuideTemplate(manifest) {
     "",
     "Never put state records, PKCE verifier, local IDs, access tokens, or unrestricted return URLs in browser storage or unsigned query values.",
     "",
-    "## Phase 4: authorize every Intellite API request",
+    `## Phase 4: authorize every ${PLATFORM_NAME} API request`,
     "",
-    "In each Intellite-exposed route call authorizeIntelliteProxyRequest before reading or changing business data. Supply:",
+    `In each ${PLATFORM_NAME}-exposed route call authorizeIntelliteProxyRequest before reading or changing business data. Supply:`,
     "",
     "- the exact app ID, JWKS URL, and route capability;",
     "- a durable replayStore for writes;",
     "- findOrganizationLink and findUserLink backed by the production app database;",
     "- authorizeLocalAccess backed by the current app role and resource ACL.",
     "",
-    "The effective permission is: requested capability AND current Intellite grant AND current existing-app role or ACL. A signed Intellite request never turns a local viewer into an editor or administrator.",
+    `The effective permission is: requested capability AND current ${PLATFORM_NAME} grant AND current existing-app role or ACL. A signed ${PLATFORM_NAME} request never turns a local viewer into an editor or administrator.`,
     "",
     "Perform business validation and side effects only after authorization and replay consumption. Use the app's normal transaction, idempotency, retry, and audit conventions.",
     "",
@@ -1351,14 +1383,14 @@ function aiImplementationGuideTemplate(manifest) {
     "",
     "Add an integrations surface consistent with the existing app. It must show:",
     "",
-    "- disconnected: Connect Intellite;",
+    `- disconnected: Connect ${PLATFORM_NAME};`,
     "- connecting: a stable pending state that survives navigation where appropriate;",
-    "- connected: Intellite account, organization, granted operations, connection time, and who connected it;",
+    `- connected: ${PLATFORM_NAME} account, organization, granted operations, connection time, and who connected it;`,
     "- permission changed or expired: explain that reconnection is required without silently broadening access;",
     "- failed: actionable retry text without exposing code, token, state, verifier, or internal stack details;",
     "- disconnect: a separate explicit action with confirmation; closing a dialog must not disconnect.",
     "",
-    "Do not show an Intellite MFA status unless it is sourced authoritatively from Intellite. Do not duplicate the existing app's user or role editor.",
+    `Do not show an ${PLATFORM_NAME} MFA status unless it is sourced authoritatively from ${PLATFORM_NAME}. Do not duplicate the existing app's user or role editor.`,
     "",
     "## Phase 6: app guidance, resources, actions, and events",
     "",
@@ -1371,9 +1403,9 @@ function aiImplementationGuideTemplate(manifest) {
     "OAuth and connection tests:",
     "",
     "- state tampering, replay, expiry, missing transaction, PKCE mismatch, redirect mismatch, intent mismatch, and reduced scope fail closed;",
-    "- install requires both current local tenant admin and Intellite organization admin;",
+    `- install requires both current local tenant admin and ${PLATFORM_NAME} organization admin;`,
     "- link requires the same current local user that started it;",
-    "- duplicate Intellite organization, local tenant, Intellite user, or local user mapping conflicts do not overwrite existing mappings;",
+    `- duplicate ${PLATFORM_NAME} organization, local tenant, ${PLATFORM_NAME} user, or local user mapping conflicts do not overwrite existing mappings;`,
     "- email equality never creates a mapping or login;",
     "- disconnect is authorized, audited, and idempotent;",
     "- existing login, logout, session expiry, password reset, and SSO remain unchanged.",
@@ -1415,14 +1447,14 @@ function aiImplementationGuideTemplate(manifest) {
     "6. staging publish and signed probe evidence;",
     "7. any genuinely unresolved production dependency.",
     "",
-    "If any required item is missing, state that the app is not yet fully Intellite-compatible."
+    `If any required item is missing, state that the app is not yet fully ${PLATFORM_NAME}-compatible.`
   ].join("\n") + "\n";
 }
 
 function storageAndAuditGuideTemplate() {
   return [
     "<!-- intellite-app-guidance-version: " + APP_GUIDANCE_VERSION + " -->",
-    "# Intellite Storage, Replay, and Audit Contract",
+    `# ${PLATFORM_NAME} Storage, Replay, and Audit Contract`,
     "",
     "Use the existing app database and migration system. Names may follow local conventions, but these semantics are required.",
     "",
@@ -1443,19 +1475,19 @@ function storageAndAuditGuideTemplate() {
     "",
     "## Organization links",
     "",
-    "Required fields: Intellite organization ID, local tenant ID, status, linked_by_local_user_id, linked_at, disconnected_by_local_user_id, disconnected_at, updated_at.",
+    `Required fields: ${PLATFORM_NAME} organization ID, local tenant ID, status, linked_by_local_user_id, linked_at, disconnected_by_local_user_id, disconnected_at, updated_at.`,
     "",
-    "Enforce one active Intellite organization per local tenant and one active local tenant per Intellite organization. A conflict must stop and require an explicit administrator decision; never reassign automatically.",
+    `Enforce one active ${PLATFORM_NAME} organization per local tenant and one active local tenant per ${PLATFORM_NAME} organization. A conflict must stop and require an explicit administrator decision; never reassign automatically.`,
     "",
     "## User links",
     "",
-    "Required fields: Intellite organization ID, Intellite user ID, local tenant ID, local user ID, status, linked_at, disconnected_at, updated_at.",
+    `Required fields: ${PLATFORM_NAME} organization ID, ${PLATFORM_NAME} user ID, local tenant ID, local user ID, status, linked_at, disconnected_at, updated_at.`,
     "",
     "Enforce unique active mappings in both directions within the organization and tenant. Re-check that the local user and membership are enabled on every request. Email is metadata only.",
     "",
     "## Replay ledger",
     "",
-    "Required fields: JTI primary or unique, app ID, Intellite organization ID, Intellite user ID, method, path, expires_at, consumed_at.",
+    `Required fields: JTI primary or unique, app ID, ${PLATFORM_NAME} organization ID, ${PLATFORM_NAME} user ID, method, path, expires_at, consumed_at.`,
     "",
     "For every POST, PUT, PATCH, or DELETE, atomically insert or consume the JTI before business processing. Duplicate JTI must fail. Retain records until at least the signed claim expiry, then delete them in bounded batches.",
     "",
@@ -1465,7 +1497,7 @@ function storageAndAuditGuideTemplate() {
     "",
     "- occurred_at, action, result, reason, correlation_id, request_id;",
     "- local tenant ID and local user ID;",
-    "- Intellite organization ID and Intellite user ID;",
+    `- ${PLATFORM_NAME} organization ID and ${PLATFORM_NAME} user ID;`,
     "- app ID, capability, method, route, target type, and target ID;",
     "- OAuth intent and connection status for connection events;",
     "- idempotency key or JTI for state-changing operations;",
@@ -1519,7 +1551,7 @@ function frameworkRecipesGuideTemplate(manifest) {
     "- OAuth Authorization Code with PKCE S256 and server-side single-use state;",
     "- exact issuer and same-origin metadata endpoint validation;",
     "- exact callback URI and app-relative return path validation;",
-    "- stable Intellite user and organization mapping;",
+    `- stable ${PLATFORM_NAME} user and organization mapping;`,
     "- ES256 JWKS verification of timestamp, method, path, query, body SHA-256, claims, audience, app ID, expiry, capability, and JTI;",
     "- atomic replay protection for writes;",
     "- current local tenant, user, role, and ACL authorization.",
@@ -1590,17 +1622,17 @@ function guidanceTemplates(manifest) {
     {
       path: `${APP_GUIDANCE_DIR}/agent-guidance.md`,
       content: `<!-- intellite-app-guidance-version: ${APP_GUIDANCE_VERSION} -->
-# Intellite App Agent Guidance
+# ${PLATFORM_NAME} App Agent Guidance
 
-This project-local file teaches AI coding agents how to work on this repository as an Intellite app. Keep it in the repo. Do not install it into global skill directories.
+This project-local file teaches AI coding agents how to work on this repository as an ${PLATFORM_NAME} app. Keep it in the repo. Do not install it into global skill directories.
 
 Start with .intellite/IMPLEMENT_INTELLITE.md. It is the complete implementation runbook. The machine-readable completion contract is .intellite/integration-requirements.json.
 
 ## Boundary
 
-- Intellite is the control plane: authentication, organization selection, app entitlement, capability grants, audit, manifest registry, and signed app-call tickets.
+- ${PLATFORM_NAME} is the control plane: authentication, organization selection, app entitlement, capability grants, audit, manifest registry, and signed app-call tickets.
 - This app owns the business data plane: app routes, database, documents, business rules, and user-facing workflows.
-- Agents and users should call this app through Intellite paths such as \`/api/intellite/apps/${appId}/...\`, not by calling the app origin directly.
+- Agents and users should call this app through ${PLATFORM_NAME} paths such as \`/api/intellite/apps/${appId}/...\`, not by calling the app origin directly.
 - Do not add global Codex skills for this app unless the user explicitly asks. Project-local guidance is the source of truth for development.
 
 ## Local Development Flow
@@ -1619,14 +1651,14 @@ Start with .intellite/IMPLEMENT_INTELLITE.md. It is the complete implementation 
 - Do not declare root catch-all proxy routes.
 - Do not declare broad write proxy routes for external apps.
 - Actions with \`risk: "external_send"\` or \`risk: "destructive"\` must use \`approval: "confirm"\` or \`approval: "admin"\`.
-- Missing skill signatures are acceptable locally. Intellite signs unsigned skill packages during publish and production review when platform signing is configured.
+- Missing skill signatures are acceptable locally. ${PLATFORM_NAME} signs unsigned skill packages during publish and production review when platform signing is configured.
 
 ## App Implementation Requirements
 
 - Implement a usage-guide endpoint and declare it in \`proxyRoutes\`.
-- Import \`intellite/intellite-proxy.mjs\` in every Intellite-exposed route and authorize \`X-Intellite-Proxy-*\` ES256 claims against active local mappings and the existing app role/ACL.
+- Import \`intellite/intellite-proxy.mjs\` in every ${PLATFORM_NAME}-exposed route and authorize \`X-Intellite-Proxy-*\` ES256 claims against active local mappings and the existing app role/ACL.
 - Use \`intellite/intellite-oauth.mjs\` for account linking. Keep state and PKCE transactions server-side and never link identities by email.
-- Enforce both the signed Intellite capability and the existing app role/ACL on each request.
+- Enforce both the signed ${PLATFORM_NAME} capability and the existing app role/ACL on each request.
 - Reject stale timestamps, expired claims, body hash mismatches, and replayed request IDs.
 - Never use sample identities, unsigned \`X-Intellite-*\` headers, test organization IDs, or display names as production authority.
 
@@ -1638,7 +1670,7 @@ See \`.intellite/examples/usage-guide.md\`, \`.intellite/examples/proxy-signatur
       content: `<!-- intellite-app-guidance-version: ${APP_GUIDANCE_VERSION} -->
 # Usage Guide Endpoint Example
 
-Expose a read-only endpoint that returns concise instructions for agents operating this app through Intellite.
+Expose a read-only endpoint that returns concise instructions for agents operating this app through ${PLATFORM_NAME}.
 
 Recommended route:
 
@@ -1664,13 +1696,13 @@ The response should explain only supported app operations. It should not include
     {
       path: `${APP_GUIDANCE_DIR}/examples/proxy-signature-verification.md`,
       content: `<!-- intellite-app-guidance-version: ${APP_GUIDANCE_VERSION} -->
-# Intellite Proxy Signature Verification Example
+# ${PLATFORM_NAME} Proxy Signature Verification Example
 
-Every state-changing or data-bearing app route reached through Intellite must verify the signed proxy request before trusting the user, organization, or capabilities in the headers.
+Every state-changing or data-bearing app route reached through ${PLATFORM_NAME} must verify the signed proxy request before trusting the user, organization, or capabilities in the headers.
 
 Minimum checks:
 
-- Require \`X-Intellite-Proxy-Algorithm: ES256\` and resolve \`X-Intellite-Proxy-Key-Id\` through Intellite's JWKS endpoint.
+- Require \`X-Intellite-Proxy-Algorithm: ES256\` and resolve \`X-Intellite-Proxy-Key-Id\` through ${PLATFORM_NAME}'s JWKS endpoint.
 - Verify \`X-Intellite-Proxy-Signature\` with the matching P-256 public key. External apps do not receive a shared signing secret.
 - Build the signature payload as \`timestamp + "\\n" + method + "\\n" + pathname + "\\n" + search + "\\n" + bodySha256 + "\\n" + claims\`.
 - Verify \`X-Intellite-Proxy-Body-Sha256\` against the raw request body bytes.
@@ -1775,7 +1807,7 @@ function assertProjectLocalPath(projectRoot, relativePath) {
   const target = path.resolve(projectRoot, relativePath);
   const relative = path.relative(projectRoot, target);
   if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
-    throw new Error(`Refusing to write outside the Intellite app project: ${relativePath}`);
+    throw new Error(`Refusing to write outside the ${PLATFORM_NAME} app project: ${relativePath}`);
   }
   return target;
 }
@@ -2129,7 +2161,7 @@ function adoptedAppManifest({ appId, name, localUrl, stagingUrl, productionUrl }
     schemaVersion: 2,
     appId,
     name,
-    description: `${name} connected to Intellite.`,
+    description: `${name} connected to ${PLATFORM_NAME}.`,
     version: "0.1.0",
     visibility: "private",
     capabilities: [
@@ -2170,10 +2202,10 @@ function adoptedAppManifest({ appId, name, localUrl, stagingUrl, productionUrl }
     skills: [{
       name: appId.replace(/[.:]/g, "-").slice(0, 64),
       displayName: name,
-      description: `Operate ${name} through Intellite.`,
+      description: `Operate ${name} through ${PLATFORM_NAME}.`,
       version: "0.1.0",
       requiredCapabilities: [`${appId}.read`],
-      files: [{ path: "SKILL.md", content: `# ${name}\n\nUse Intellite app paths for ${appId}. Read /usage-guide before operating the app.\n` }]
+      files: [{ path: "SKILL.md", content: `# ${name}\n\nUse ${PLATFORM_NAME} app paths for ${appId}. Read /usage-guide before operating the app.\n` }]
     }],
     resources: [],
     actions: [],
@@ -2324,7 +2356,7 @@ async function readConfig() {
 
 async function writeConfig(config) {
   const { token, ...metadata } = config;
-  if (!token) throw new Error("Cannot save Intellite login without a token.");
+  if (!token) throw new Error(`Cannot save ${PLATFORM_NAME} login without a token.`);
   const tokenStore = await storeLocalToken(token);
   await fs.mkdir(CONFIG_DIR, { recursive: true });
   await fs.chmod(CONFIG_DIR, 0o700).catch(() => null);
@@ -2379,17 +2411,17 @@ async function ensureDirectoryNoSymlink(dirPath, rootPath) {
 
 function assertSafeSkillName(name) {
   const value = String(name || "");
-  if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(value)) throw new Error(`Invalid skill name from Intellite: ${value}`);
+  if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(value)) throw new Error(`Invalid skill name from ${PLATFORM_NAME}: ${value}`);
   return value;
 }
 
 function safeSkillFilePath(value) {
   const raw = String(value || "");
   if (!raw || path.isAbsolute(raw) || raw.split(/[\\/]/).includes("..")) {
-    throw new Error(`Invalid skill file path from Intellite: ${raw}`);
+    throw new Error(`Invalid skill file path from ${PLATFORM_NAME}: ${raw}`);
   }
   if (!/^[a-zA-Z0-9._/-]+$/.test(raw)) {
-    throw new Error(`Invalid skill file path from Intellite: ${raw}`);
+    throw new Error(`Invalid skill file path from ${PLATFORM_NAME}: ${raw}`);
   }
   return raw.replace(/\\/g, "/");
 }
@@ -2609,11 +2641,11 @@ function assertAppTicketUrl(value) {
   try {
     url = new URL(String(value || ""));
   } catch {
-    throw new Error("Intellite returned an invalid app URL.");
+    throw new Error(`${PLATFORM_NAME} returned an invalid app URL.`);
   }
   const local = ["localhost", "127.0.0.1", "::1"].includes(url.hostname);
   if (url.protocol !== "https:" && !(url.protocol === "http:" && local)) {
-    throw new Error("Intellite returned an unsafe app URL.");
+    throw new Error(`${PLATFORM_NAME} returned an unsafe app URL.`);
   }
   return url.toString();
 }
@@ -2633,7 +2665,7 @@ function isAllowedAppTicketHeader(key) {
 
 function appTicketHeaders(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("Intellite returned invalid app call headers.");
+    throw new Error(`${PLATFORM_NAME} returned invalid app call headers.`);
   }
   const headers = new Headers();
   for (const [key, item] of Object.entries(value)) {
@@ -2643,7 +2675,7 @@ function appTicketHeaders(value) {
     headers.set(key, item);
   }
   if (!headers.get("X-Intellite-Proxy-Signature") || !headers.get("X-Intellite-Proxy-Timestamp")) {
-    throw new Error("Intellite did not return signed app call headers.");
+    throw new Error(`${PLATFORM_NAME} did not return signed app call headers.`);
   }
   return headers;
 }
@@ -2657,7 +2689,7 @@ async function appDirectTicket(pathname, options = {}) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ method, path: pathname, bodySha256 })
   });
-  if (!ticket || typeof ticket !== "object") throw new Error("Intellite did not return an app call ticket.");
+  if (!ticket || typeof ticket !== "object") throw new Error(`${PLATFORM_NAME} did not return an app call ticket.`);
   const url = assertAppTicketUrl(ticket.url);
   const headers = appTicketHeaders(ticket.headers);
   const sourceHeaders = new Headers(options.headers || {});
@@ -2771,7 +2803,7 @@ async function agentContext() {
 async function fetchSkills() {
   const { body } = await authenticatedRequest("/api/intellite/skills");
   const skills = Array.isArray(body?.skills) ? body.skills : [];
-  if (skills.length > MAX_SKILLS) throw new Error(`Too many skills returned by Intellite. Maximum is ${MAX_SKILLS}.`);
+  if (skills.length > MAX_SKILLS) throw new Error(`Too many skills returned by ${PLATFORM_NAME}. Maximum is ${MAX_SKILLS}.`);
   return skills.map((skill) => ({
     name: assertSafeSkillName(skill.name),
     displayName: typeof skill.displayName === "string" ? skill.displayName : skill.name,
@@ -2880,7 +2912,7 @@ async function syncSkillsToRoot(skills, root, options = {}) {
     for (const file of skill.files) {
       const target = path.resolve(skillDir, file.path);
       if (target !== resolvedSkillDir && !target.startsWith(`${resolvedSkillDir}${path.sep}`)) {
-        throw new Error(`Invalid resolved skill file path from Intellite: ${file.path}`);
+        throw new Error(`Invalid resolved skill file path from ${PLATFORM_NAME}: ${file.path}`);
       }
       await ensureDirectoryNoSymlink(path.dirname(target), resolvedSkillDir);
       await writeTextFileNoSymlink(target, options.codex ? codexSkillFileContent(skill, file) : file.content);
@@ -3162,7 +3194,7 @@ function doctorNextActions(checks, probeCheck) {
       continue;
     }
     if (name.startsWith("guidance:")) {
-      add(name, "Refresh project-local Intellite guidance. Review every reported conflict .new file instead of overwriting app-owned edits.", APP_AI_ENTRYPOINT, "npx intellite app refresh intellite.app.json");
+      add(name, `Refresh project-local ${PLATFORM_NAME} guidance. Review every reported conflict .new file instead of overwriting app-owned edits.`, APP_AI_ENTRYPOINT, "npx intellite app refresh intellite.app.json");
       continue;
     }
     if (name === "implementation:proxy-verifier-integrated" || name === "implementation:capability-enforcement" || name === "implementation:existing-app-role-acl") {
@@ -3221,7 +3253,7 @@ async function appDoctor(args) {
     runtimeChecks: [probeCheck],
     nextActions: doctorNextActions(checks, probeCheck),
     manualReviewRequired: integrationManualReviewItems(),
-    completionRule: "Fully Intellite-compatible requires localReady, runtimeReady, and explicit completion of every manualReviewRequired item.",
+    completionRule: `Fully ${PLATFORM_NAME}-compatible requires localReady, runtimeReady, and explicit completion of every manualReviewRequired item.`,
     ...appAiHandoff(projectRoot)
   }, null, 2));
   if (!ok) process.exitCode = 1;
@@ -3315,7 +3347,7 @@ async function appPublish(args) {
     return;
   }
   if (targetEnvironment === "production") {
-    throw new Error("Production app publication requires Intellite review and is not published by this CLI command yet.");
+    throw new Error(`Production app publication requires ${PLATFORM_NAME} review and is not published by this CLI command yet.`);
   }
   const { body } = await authenticatedRequest(`/api/organization/developer/apps/manifest/publish?env=${encodeURIComponent(targetEnvironment)}`, {
     method: "POST",
@@ -3507,6 +3539,7 @@ async function main() {
     console.log(CLI_VERSION);
     return;
   }
+  DEFAULT_BASE_URL = environmentBaseUrl(activeEnvironment);
   if (command === "login") return login(args);
   if (command === "status") return status();
   if (command === "setup") return setupSkills();
