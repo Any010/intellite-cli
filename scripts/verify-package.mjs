@@ -103,7 +103,6 @@ const cli = fs.readFileSync(path.join(root, "bin/intellite.mjs"), "utf8");
 if (!cli.startsWith("#!/usr/bin/env node")) fail("CLI file must start with a node shebang.");
 if (!cli.includes(`const PRODUCTION_BASE_URL = "${OFFICIAL_PRODUCTION_BASE_URL}";`)) fail("CLI default base URL must be the official production endpoint.");
 if (!cli.includes(`const STAGING_BASE_URL = "${OFFICIAL_STAGING_BASE_URL}";`)) fail("CLI staging environment must point to the official staging endpoint.");
-if (!cli.includes("environment.officialBaseUrls.includes(normalized)")) fail("CLI endpoint overrides must be limited to the official endpoint list.");
 if (cli.includes("http://127.0.0.1:3200")) fail("CLI must not default to local development URL.");
 if (cli.includes("\"cmd\"") || cli.includes("\"/c\", \"start\"")) fail("CLI must not open URLs through cmd start.");
 if (cli.includes("process.env." + "INTELLITE_" + "API_BASE_URL")) fail("Public CLI must not support environment-selected API endpoints.");

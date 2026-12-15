@@ -5,29 +5,24 @@ import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 
-// Platform display name and official endpoints, the only place they are set.
-// Platform name or domain change: edit PLATFORM_NAME and *_BASE_URL here and
-// OFFICIAL_*_BASE_URL in scripts/verify-package.mjs, keep the old origin in
-// *_ALTERNATE_BASE_URLS while it still serves, then update the prose in
-// README.md, SECURITY.md and package.json (description, homepage, bugs).
-// Identifiers stay as they are: the intellite package and command, ~/.intellite,
-// INTELLITE_* variables, X-Intellite-* headers, intellite.app.json and the
-// generated file and class names. Check "an ${PLATFORM_NAME}" articles in text.
+// ---- Platform identity: the only place the platform's name and official endpoints are set ----
+// The endpoints are fixed in the published CLI on purpose (no environment
+// override). Platform name or domain change: edit these three constants and
+// OFFICIAL_*_BASE_URL in scripts/verify-package.mjs, then the prose in README.md,
+// SECURITY.md and package.json (description, homepage, bugs). Identifiers stay
+// as they are: the intellite package and command, ~/.intellite, INTELLITE_*
+// variables, X-Intellite-* headers, intellite.app.json and the generated file
+// and class names. Check "an ${PLATFORM_NAME}" articles in text.
 const PLATFORM_NAME = "Intellite";
 const PRODUCTION_BASE_URL = "https://intellite.app";
 const STAGING_BASE_URL = "https://intellite-staging.intellite.workers.dev";
-// Other official origins that INTELLITE_URL / INTELLITE_STAGING_URL may select
-// (for example the old domain while a new one is rolled out).
-const PRODUCTION_ALTERNATE_BASE_URLS = [];
-const STAGING_ALTERNATE_BASE_URLS = [];
+// ---- end of platform identity ----
 
 const CONFIG_DIR = path.join(os.homedir(), ".intellite");
 const ENVIRONMENTS = {
   production: {
     name: "production",
     baseUrl: PRODUCTION_BASE_URL,
-    officialBaseUrls: [PRODUCTION_BASE_URL, ...PRODUCTION_ALTERNATE_BASE_URLS],
-    baseUrlEnv: "INTELLITE_URL",
     configFileName: "config.json",
     skillsDirName: "skills",
     dpapiTokenFileName: "token.dpapi",
@@ -40,8 +35,6 @@ const ENVIRONMENTS = {
   staging: {
     name: "staging",
     baseUrl: STAGING_BASE_URL,
-    officialBaseUrls: [STAGING_BASE_URL, ...STAGING_ALTERNATE_BASE_URLS],
-    baseUrlEnv: "INTELLITE_STAGING_URL",
     configFileName: "config.staging.json",
     skillsDirName: "skills-staging",
     dpapiTokenFileName: "token.staging.dpapi",
@@ -128,19 +121,7 @@ Environment:
   INTELLITE_AGENT_SKILLS_DIRS   Extra skill directories to sync, separated by ${path.delimiter}
   INTELLITE_SYNC_CODEX_SKILLS   Set to 0 to skip ~/.codex/skills sync
   INTELLITE_TOKEN_STORE         auto, secure, or file
-  INTELLITE_URL                 Official production endpoint to use (default ${PRODUCTION_BASE_URL})
-  INTELLITE_STAGING_URL         Official staging endpoint to use
 `);
-}
-
-function environmentBaseUrl(environment) {
-  const raw = String(process.env[environment.baseUrlEnv] || "").trim();
-  if (!raw) return environment.baseUrl;
-  const normalized = raw.replace(/\/+$/, "");
-  if (!environment.officialBaseUrls.includes(normalized)) {
-    throw new Error(`${environment.baseUrlEnv} must be an official ${PLATFORM_NAME} endpoint: ${environment.officialBaseUrls.join(", ")}. Custom API endpoints are not supported.`);
-  }
-  return normalized;
 }
 
 function configureEnvironment(name) {
@@ -3539,7 +3520,6 @@ async function main() {
     console.log(CLI_VERSION);
     return;
   }
-  DEFAULT_BASE_URL = environmentBaseUrl(activeEnvironment);
   if (command === "login") return login(args);
   if (command === "status") return status();
   if (command === "setup") return setupSkills();
