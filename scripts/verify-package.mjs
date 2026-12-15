@@ -28,6 +28,10 @@ const requiredPackageFields = [
   "engines",
   "publishConfig"
 ];
+// Official endpoints the published CLI must default to. At a platform rename,
+// change these together with PRODUCTION_BASE_URL / STAGING_BASE_URL in bin/intellite.mjs.
+const OFFICIAL_PRODUCTION_BASE_URL = "https://intellite.app";
+const OFFICIAL_STAGING_BASE_URL = "https://intellite-staging.intellite.workers.dev";
 const forbiddenPatterns = [
   /cfat_[A-Za-z0-9_-]+/g,
   /CLOUDFLARE_API_TOKEN\s*=/g,
@@ -97,8 +101,8 @@ for (const file of [...allowedFiles, "scripts/verify-package.mjs"]) {
 
 const cli = fs.readFileSync(path.join(root, "bin/intellite.mjs"), "utf8");
 if (!cli.startsWith("#!/usr/bin/env node")) fail("CLI file must start with a node shebang.");
-if (!cli.includes("https://intellite.app")) fail("CLI default base URL must be production Intellite.");
-if (!cli.includes("https://intellite-staging.intellite.workers.dev")) fail("CLI staging environment must point to official Intellite staging.");
+if (!cli.includes(`const PRODUCTION_BASE_URL = "${OFFICIAL_PRODUCTION_BASE_URL}";`)) fail("CLI default base URL must be the official production endpoint.");
+if (!cli.includes(`const STAGING_BASE_URL = "${OFFICIAL_STAGING_BASE_URL}";`)) fail("CLI staging environment must point to the official staging endpoint.");
 if (cli.includes("http://127.0.0.1:3200")) fail("CLI must not default to local development URL.");
 if (cli.includes("\"cmd\"") || cli.includes("\"/c\", \"start\"")) fail("CLI must not open URLs through cmd start.");
 if (cli.includes("process.env." + "INTELLITE_" + "API_BASE_URL")) fail("Public CLI must not support environment-selected API endpoints.");
@@ -124,7 +128,7 @@ if (!cli.includes("schemaVersion: 2")) fail("CLI app init must scaffold the curr
 if (!cli.includes("APP_GUIDANCE_VERSION")) fail("CLI must version project-local app guidance.");
 if (!cli.includes("APP_AI_ENTRYPOINT")) fail("CLI must expose one project-local AI implementation entrypoint.");
 if (!cli.includes("integration-requirements.json")) fail("CLI must generate a machine-readable integration completion contract.");
-if (!cli.includes("Implement Intellite in This Existing App")) fail("CLI must generate the complete existing-app AI implementation runbook.");
+if (!cli.includes('Implement ${PLATFORM_NAME} in This Existing App')) fail("CLI must generate the complete existing-app AI implementation runbook.");
 if (!cli.includes("storage-and-audit.md")) fail("CLI must generate durable storage, replay, and audit guidance.");
 if (!cli.includes("framework-recipes.md")) fail("CLI must generate framework placement guidance.");
 if (!cli.includes("manualReviewRequired")) fail("CLI must report production checks that static detection cannot prove.");
